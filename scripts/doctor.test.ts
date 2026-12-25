@@ -99,6 +99,7 @@ describe("auth", () => {
   test("empty state dir → never linked", () => {
     const out = runDoctor(freshStateDir());
     expect(out).toContain("[ERROR] auth: no Baileys credentials");
+    expect(out).toContain("a code to type on your phone");
   });
   test("corrupt creds.json → ERROR with manual re-link fix", () => {
     const dir = freshStateDir();
@@ -113,10 +114,22 @@ describe("auth", () => {
     mkdirSync(join(dir, ".baileys_auth"), { recursive: true });
     writeFileSync(
       join(dir, ".baileys_auth", "creds.json"),
-      JSON.stringify({ me: { id: "123@s.whatsapp.net" } }),
+      JSON.stringify({ me: { id: "123@s.whatsapp.net" }, registered: true }),
     );
     const out = runDoctor(dir);
     expect(out).toContain("[PASS] auth: linked as 123@s.whatsapp.net");
+  });
+  test("a pairing code that no phone has taken yet is not a linked phone", () => {
+    const dir = freshStateDir();
+    mkdirSync(join(dir, ".baileys_auth"), { recursive: true });
+    // Baileys writes the number down when it asks for the code.
+    writeFileSync(
+      join(dir, ".baileys_auth", "creds.json"),
+      JSON.stringify({ me: { id: "123@s.whatsapp.net" }, registered: false }),
+    );
+    const out = runDoctor(dir);
+    expect(out).toContain("[WARN] auth:");
+    expect(out).not.toContain("linked as");
   });
 });
 
@@ -480,7 +493,7 @@ describe("Cloud API provider", () => {
     );
     expect(out).toContain("[WARN] cloud-owner:");
     expect(out).not.toContain("[ERROR] auth:");
-    expect(out).not.toContain("scan the QR");
+    expect(out).not.toContain("a code to type on your phone");
     for (const secret of [
       "fixture-private-token",
       "fixture-private-secret",
@@ -489,7 +502,7 @@ describe("Cloud API provider", () => {
       expect(out).not.toContain(secret);
   });
 
-  test("missing Cloud configuration is an error without offering a QR fix", () => {
+  test("missing Cloud configuration is an error without offering to link a phone", () => {
     const out = runDoctor(cloudState(false));
     expect(out).toContain("[ERROR] cloud-config:");
     expect(out).toContain("configure provider cloud-api");

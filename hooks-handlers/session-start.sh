@@ -61,7 +61,7 @@ if [[ ${saved_provider} == baileys && ${plugin_provider} == cloud-api ]]; then
 	provider_scope+="The terminal-saved provider baileys is in effect; the plugin setting cloud-api is ignored. "
 fi
 if [ "$has_phone" = false ]; then
-	msg="${provider_scope}WhatsApp plugin installed but not configured yet. Run /whatsapp-channel:setup to choose linked device (Baileys, the existing default) or official WhatsApp Cloud API. Linked device uses a phone pairing code or QR; Cloud API requires Meta business configuration and a public HTTPS webhook. Credentials must be entered in the user’s own terminal, never in chat. Existing linked-device installs keep their current provider."
+	msg="${provider_scope}WhatsApp plugin installed but not configured yet. Run /whatsapp-channel:setup to choose linked device (Baileys, the existing default) or official WhatsApp Cloud API. Linked device uses a code that is typed on the phone; Cloud API requires Meta business configuration and a public HTTPS webhook. Credentials must be entered in the user’s own terminal, never in chat. Existing linked-device installs keep their current provider."
 elif [ "$has_auth" = false ]; then
 	# Asked before linking because later it takes linking once more: the phone
 	# sends its old chats while a device is being linked, not afterwards.

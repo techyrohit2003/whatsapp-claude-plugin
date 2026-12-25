@@ -2,7 +2,7 @@
 
 WhatsApp has no bot API — this channel connects as a **linked device** (like WhatsApp Web). Any contact who can message the linked phone number can reach the server. The access model described here decides who gets through.
 
-By default, a DM from an unknown sender triggers **pairing**: the server replies with a 6-character code and drops the message. You run `/whatsapp-channel:access pair <code>` from your Claude Code session to approve them. Once approved, their messages pass through.
+By default, a DM from an unknown sender triggers **pairing**: the server replies with a 6-character code and drops the message. You run `/whatsapp-channel:access pair <code>` from your Claude Code session to approve them. Once approved, their messages pass through. For Claude to answer by itself when they write, you also have to start it in a terminal with the channel flag: see step 3 of the [Quick Setup](./USAGE.md#quick-setup).
 
 All state lives in `~/.whatsapp-channel/access.json`. The `/whatsapp-channel:access` skill commands edit this file; the server re-reads it on every inbound message, so changes take effect without a restart. Set `WHATSAPP_ACCESS_MODE=static` to pin config to what was on disk at boot (pairing is unavailable in static mode since it requires runtime writes).
 
@@ -49,7 +49,7 @@ All state lives in `~/.whatsapp-channel/access.json`. The `/whatsapp-channel:acc
 
 **Reading.** `list_chats` shows which chats had messages, `catch_up` reads one by name, group subject or number, and `search_messages` finds messages by words, person, date or type. All three reach back through the whole [saved history](./USAGE.md#message-history). A name with a `~` in front is one the person chose for themself and you never saved, as in WhatsApp: anyone can call themself anything. If a name fits several chats, Claude has to ask which one you mean.
 
-**Writing.** Outside the allowlist, `reply` and `send_poll` need the chat's name (`to`) next to its id. So the question "may Claude use `reply`?" shows you a name, and a name that does not belong to the id sends nothing. Look for the `~` there too. If a second chat goes by the same name, the name comes with the end of the number (or the group's id), so you can tell them apart. Leave that question on: do not add `reply` to your allowed tools while read-all is on.
+**Writing.** Outside the allowlist, `reply` and `send_poll` need the chat's name (`to`) next to its id. So the question "may Claude use `reply`?" shows you a name, and a name that does not belong to the id sends nothing. Look for the `~` there too. If a second chat goes by the same name, the name comes with the end of the number (or the group's id), so you can tell them apart. Leave that question on: do not add `reply` to your allowed tools while read-all is on. In Auto mode Claude Code does not ask it, unless you put these tools under [`ask`](./USAGE.md#fine-grained-permissions).
 
 **What is stored.** Every message of every chat, both sides, in `~/.whatsapp-channel/history.db`, **with no day limit**: the text, who wrote it, when, a document's file name, and the keys that open its photo or file. The photos and files themselves are not stored. To keep less, set `WHATSAPP_HISTORY_DAYS` in `~/.whatsapp-channel/.env`: a number of days, or `0` for no `history.db` at all. The text of the last 7 days is also in `messages.jsonl`, the log that allowlisted chats use too (`WHATSAPP_MESSAGE_TTL_DAYS`, at most 30).
 
@@ -116,7 +116,7 @@ Each enabled group gets a config directory at `~/.whatsapp-channel/groups/<group
 | `config.md` | Personality, goals, and instructions for Claude in this group. User edits this.    |
 | `memory.md` | Conversation summaries appended by Claude automatically. Persists across sessions. |
 
-Created automatically when a group is added. Edit `config.md` to customize Claude's behavior per group. A section with exactly the heading `## Cron Jobs` schedules recurring tasks there, one per line, for example `- **Summary**: daily 9am sum up yesterday's messages` or, with a cron expression, `- **Summary**: sum up yesterday's messages (cron: "0 9 * * 1-5")`. View or clear with `/whatsapp-channel:access group config <jid>` and `/whatsapp-channel:access group memory <jid>`.
+Created automatically when a group is added. Edit `config.md` to customize Claude's behavior per group. A section with exactly the heading `## Cron Jobs` schedules recurring tasks there, one per line, for example `- **Summary**: daily 9am sum up yesterday's messages` or, with a cron expression, `- **Summary**: sum up yesterday's messages (cron: "0 9 * * 1-5")`. After a change, quit every Claude window and start Claude again. Tasks run only while Claude is open and was started with the [channel flag](./USAGE.md#quick-setup). View or clear with `/whatsapp-channel:access group config <jid>` and `/whatsapp-channel:access group memory <jid>`.
 
 ### LID identifiers
 
@@ -242,6 +242,8 @@ Configure outbound behavior with `/whatsapp-channel:access set <key> <value>`.
 
 **`chunkMode`** chooses the split strategy: `length` cuts exactly at the limit; `newline` prefers paragraph boundaries.
 
+**`docModeThreshold`** sends a reply with more characters than this number as a file, with its first 200 characters as a message. Off unless you write it into `access.json` yourself; `set` does not know this key.
+
 ### Read receipts
 
 **Off by default.** Set `WHATSAPP_READ_RECEIPTS=1` (in the environment or `~/.whatsapp-channel/.env`) to mark each message read, turning the sender's ticks blue, as soon as it is delivered to Claude. Only messages that pass the access gate are marked: a dropped sender, a pairing request, an unaddressed message in a mention-gated group and the backlog replayed after a reconnect are left unread. In a group the receipt names the sender, as the phone does. If read receipts are off in your phone's privacy settings, the chat is marked read on your own devices only and senders see no blue ticks. The `mark_read` tool marks one message read by hand. Linked device only: Cloud API sends no read receipts and has no `mark_read`.
@@ -278,7 +280,7 @@ Two different notices, from the same script (`scripts/update-notice.ts`):
 
 ## Access control from a terminal
 
-Everything the access skill does, without Claude Code:
+Almost everything the access skill does, without Claude Code. Run the commands in the plugin's folder: the path you gave your app, or what `claude plugin list --json` shows as `installPath`.
 
 ```sh
 bun scripts/access.ts status                 # policy, allowlist, pending codes, groups

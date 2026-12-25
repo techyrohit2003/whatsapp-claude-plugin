@@ -13,7 +13,7 @@ The MCP server connects to WhatsApp as a linked device (like WhatsApp Web) and p
 
 ## Quick Setup
 
-The [README](./README.md) is the step-by-step guide. This is the short version, plus the channel flag, contacts and groups.
+The [README](./README.md) is the step-by-step guide. This is the short version, plus the channel flag, contacts and groups. Or type `/whatsapp-channel:setup`: Claude then asks you one question at a time, and can also install the [watchdog](./scripts/watchdog.sh).
 
 **1. Install the plugin.**
 
@@ -33,12 +33,11 @@ claude
 
 ```
 /whatsapp-channel:configure 886912345678
-/exit
 ```
 
 Use your WhatsApp phone number with country code, no leading `+`.
 
-To be able to ask Claude about **all** your chats and groups, turn [read-all mode](./ACCESS.md#read-all-mode) on now, before you link: `/whatsapp-channel:access read-all on`. The phone sends your old chats while a device is being linked, and they are kept only with read-all on.
+To be able to ask Claude about **all** your chats and groups, turn [read-all mode](./ACCESS.md#read-all-mode) on now, before you link: `/whatsapp-channel:access read-all on`. The phone sends your old chats while a device is being linked, and they are kept only with read-all on. Then type `/exit`.
 
 **3. Launch with the channel flag.**
 
@@ -50,7 +49,7 @@ claude --dangerously-load-development-channels plugin:whatsapp-channel@whatsapp-
 
 The pairing code appears automatically in your session. On your phone:
 
-1. Open WhatsApp > **Settings** > **Linked Devices** > **Link a Device**
+1. Open WhatsApp > **Linked devices** (iPhone: in the **You** tab, **Settings** in older versions; Android: in the **⋮** menu) > **Link a device**
 2. Tap **Link with phone number instead**
 3. Enter the pairing code
 
@@ -59,6 +58,8 @@ Once paired, your own number is **auto-added to the allowlist** and the policy i
 > `--dangerously-load-development-channels` is what lets an inbound message wake the session; `--channels` only accepts plugins on the research-preview allowlist, which this one is not. Claude Code warns against loading downloaded channels this way, because a channel puts other people's text into your session. Keep the allowlist to people you trust and keep permission prompts on. Without the flag the tools still load, but nothing wakes the session when a message arrives: it waits until you, or a [watchdog](./scripts/watchdog.sh), ask Claude to check.
 
 **4. Add other contacts (optional).**
+
+With read-all on, type `/whatsapp-channel:access review` and tick the people who may talk to Claude. Pairing is closed then, so the steps below work only with read-all off.
 
 Have someone DM the linked number. Briefly flip to pairing mode:
 
@@ -114,6 +115,22 @@ To auto-allow only the WhatsApp tools, add them to your `~/.claude/settings.json
       "mcp__plugin_whatsapp-channel_whatsapp__send_poll",
       "mcp__plugin_whatsapp-channel_whatsapp__set_presence",
       "mcp__plugin_whatsapp-channel_whatsapp__mark_read"
+    ]
+  }
+}
+```
+
+New chats in a terminal and in VS Code start in Auto mode. There Claude Code does not ask before it sends a message. To be asked in every mode, put the tools that send under `ask` (`send_template` exists only with the Cloud API):
+
+```json
+{
+  "permissions": {
+    "ask": [
+      "mcp__plugin_whatsapp-channel_whatsapp__reply",
+      "mcp__plugin_whatsapp-channel_whatsapp__send_template",
+      "mcp__plugin_whatsapp-channel_whatsapp__send_poll",
+      "mcp__plugin_whatsapp-channel_whatsapp__react",
+      "mcp__plugin_whatsapp-channel_whatsapp__edit_message"
     ]
   }
 }
@@ -245,9 +262,9 @@ With it set, only files received into `~/.whatsapp-channel/inbox/` or living und
 
 ## Voice transcription (optional)
 
-With this set up, incoming voice notes arrive as text. Without it they arrive as plain attachments.
+With this set up, a new voice note from a chat on the [allowlist](./ACCESS.md) arrives as text while Claude is open. All other voice notes stay plain attachments, also with read-all on.
 
-One-time setup (Apple Silicon, mlx-whisper):
+One-time setup (Apple Silicon, mlx-whisper), in the plugin's folder (`claude plugin list --json` shows it as `installPath`):
 
 ```bash
 brew install ffmpeg                      # mlx-whisper uses it to decode audio
@@ -261,7 +278,7 @@ chmod +x ~/whisper-transcribe.sh
 
 The reference script uses `mlx-community/whisper-large-v3-turbo` — accurate, fast, multilingual. Swap the model in the script if you prefer a smaller one.
 
-**Cloud alternative.** To skip the local setup, open `/plugin`, pick this plugin, and set **Voice transcription provider** to `groq` or `openai` along with that provider's API key. Keys are kept in your OS keychain, not in `settings.json`. Voice notes are then uploaded to `api.groq.com` or `api.openai.com` for transcription. The older `TRANSCRIPTION_PROVIDER`, `GROQ_API_KEY` and `OPENAI_API_KEY` environment variables still work.
+**Cloud alternative.** To skip the local setup, open `/plugin`, pick this plugin, and set **Voice transcription provider** to `groq` or `openai` along with that provider's API key. Keys are not kept in `settings.json`: on a Mac they are in the Keychain, on Linux and Windows in the file `~/.claude/.credentials.json`. Voice notes are then uploaded to `api.groq.com` or `api.openai.com` for transcription. The older `TRANSCRIPTION_PROVIDER`, `GROQ_API_KEY` and `OPENAI_API_KEY` environment variables still work.
 
 ## Polls
 
@@ -356,20 +373,16 @@ WhatsApp allows only **one real connection per auth state** - a protocol limit, 
 
 **While neither the original connection nor a takeover has succeeded**, a secondary falls back to a `whatsapp_unavailable` stub tool instead of a call that hangs or fails silently - if a tool call reports WhatsApp unavailable right after a crash or restart, wait a few seconds and retry.
 
-**Limits:** same machine only, no cross-machine relay; tested with two terminals, three or more is unsupported.
+**Limits:** same machine only, no cross-machine relay; tested with two terminals, three or more is unsupported. On a second computer, do the whole setup again: it counts as one more linked device.
 
-If something still seems stuck (most likely after killing a terminal outside Claude Code's normal exit path), clear stale processes directly:
-
-```sh
-pkill -f "whatsapp.*server"
-```
+If something still seems stuck (most likely after killing a terminal outside Claude Code's normal exit path), run `/whatsapp-channel:doctor`. It looks for a leftover server and shows the command that stops it. Restarting the computer stops it too.
 
 ## Other MCP clients (Codex CLI, Gemini CLI, Cursor)
 
 The server is a plain stdio MCP server, so any MCP client can run it. Two things are Claude Code specific and worth knowing before you start:
 
 - **Inbound messages are not pushed.** Waking a session on an incoming message uses `notifications/claude/channel`, a Claude Code extension. MCP has no standard equivalent that reaches the model, and other clients drop unknown notifications silently. Elsewhere the plugin is poll-based: call `wait_for_messages` (parks up to 40s; the first call on a connection returns whatever is already unreplied, later calls only what arrived since) or `catch_up` / `unreplied`. Most tool results also carry a count of unreplied messages, so a client finds out there is traffic on its next call. Three do not: `unreplied` and `wait_for_messages`, which just returned those very messages, and `catch_up` with no arguments, which is that count already.
-- **Setup is done from a terminal, not a slash command.** `/whatsapp-channel:access` and friends are Claude Code skills. Use `bun scripts/access.ts` instead (see [Access control from a terminal](./ACCESS.md#access-control-from-a-terminal)).
+- **Setup is done from a terminal, not a slash command.** `/whatsapp-channel:access` and friends are Claude Code skills. In the plugin's folder, save your number with `bun scripts/provider.ts phone 886912345678`, and use `bun scripts/access.ts` for the rest (see [Access control from a terminal](./ACCESS.md#access-control-from-a-terminal)).
 
 Register the server with an absolute path — `${CLAUDE_PLUGIN_ROOT}` is substituted by Claude Code only:
 
@@ -462,9 +475,9 @@ Start with `/whatsapp-channel:doctor`: it checks the server process, the device 
 | Issue                               | Solution                                                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pairing code not showing            | Run `/whatsapp-channel:configure <phone>` first, then relaunch                                                                                                                                                                                                                                                                                                                                      |
-| 440 disconnect error                | Only one connection per auth state allowed. Kill stale processes: `pkill -f "whatsapp.*server"`                                                                                                                                                                                                                                                                                                     |
+| 440 disconnect error                | Only one connection per auth state allowed. Quit every Claude Code window and open one again. If the error comes back, run `/whatsapp-channel:doctor`: it looks for a leftover server and shows the command that stops it. Restarting the computer stops it too.                                                                                                                                    |
 | Session not waking on new messages  | Most common cause: launched without `--dangerously-load-development-channels plugin:whatsapp-channel@whatsapp-claude-plugin`. Tools work but inbound pushes are dropped (`Channel notifications skipped` in the MCP debug log) — relaunch with the flag.                                                                                                                                            |
-| Messages not arriving               | Known Claude Code client bug ([#37933](https://github.com/anthropics/claude-code/issues/37933)). Server-side is correct, awaiting client fix.                                                                                                                                                                                                                                                       |
+| Messages not arriving               | Bugs in older versions of Claude Code stopped them ([#37933](https://github.com/anthropics/claude-code/issues/37933)). It worked again when last checked on v2.1.235: update Claude Code, then check the row above.                                                                                                                                                                                 |
 | Replies still send, nothing arrives | Send a **DM** to the connected number as well as a group message — a DM that lands while groups stay silent means the group sender-key path, not the connection. `~/.whatsapp-channel/diag.log` records an `inbound upsert` line for every batch WhatsApp delivers, so it distinguishes "never arrived" from "arrived and was dropped". Set `WHATSAPP_DIAG_DEBUG=1` for Baileys' full debug stream. |
 | Older messages are missing          | The phone sends its old chats while a device is being linked, and the plugin keeps them only with [read-all](./ACCESS.md#read-all-mode) on. [Link once more](./README.md#already-linked-get-your-old-chats), or ask Claude to fetch the older messages of one chat. How far back it goes is up to the phone, and deleted messages do not come back.                                                 |
 | An old photo or file does not open  | WhatsApp's servers no longer have it, so Claude asks your phone to send it again. The phone has to be online and still have the file. If the phone needs more time, put `WHATSAPP_PHONE_WAIT_SECONDS=60` in `~/.whatsapp-channel/.env` (30 unless you set it).                                                                                                                                      |
