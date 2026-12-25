@@ -492,19 +492,61 @@ test.concurrent(
 
 // ─── Linking ────────────────────────────────────────────────────────────
 
+/** `registered` stays false after a QR code. That the phone has linked this
+ *  device shows in `account` alone. */
+function linkedByQr(): string {
+  const dir = newFolder();
+  mkdirSync(join(dir, ".baileys_auth"));
+  writeFileSync(
+    join(dir, ".baileys_auth/creds.json"),
+    JSON.stringify({ registered: false, account: { details: "AA==" } }),
+  );
+  return dir;
+}
+
+test.concurrent(
+  "a linked device is not called unlinked while it is still connecting",
+  async () => {
+    const server = await startLinkedServer(readAllOff, {
+      dir: linkedByQr(),
+      fixture: { linking: true },
+      env: { WHATSAPP_PHONE_NUMBER: "" },
+    });
+    try {
+      const { text } = await server.tool("status");
+      expect(text).not.toContain("Not linked");
+      expect(text).not.toContain("pairing code");
+    } finally {
+      await server.close();
+    }
+  },
+  60000,
+);
+
+test.concurrent(
+  "a device that was logged out on the phone is not called connected",
+  async () => {
+    const server = await startLinkedServer(readAllOff);
+    try {
+      server.emit("connection.update", {
+        connection: "close",
+        lastDisconnect: { error: { output: { statusCode: 401 } } },
+      });
+      const text = await shows(server, "status", {}, "unlinked this device");
+      expect(text).toContain("/whatsapp-channel:configure reset-auth");
+      expect(text).not.toContain("Connected as");
+    } finally {
+      await server.close();
+    }
+  },
+  60000,
+);
+
 test.concurrent(
   "read-all turned on does not cut off a device that the phone has just linked",
   async () => {
-    // `registered` stays false after a QR code. That the phone has linked this
-    // device shows in `account` alone.
-    const dir = newFolder();
-    mkdirSync(join(dir, ".baileys_auth"));
-    writeFileSync(
-      join(dir, ".baileys_auth/creds.json"),
-      JSON.stringify({ registered: false, account: { details: "AA==" } }),
-    );
     const server = await startLinkedServer(readAllOff, {
-      dir,
+      dir: linkedByQr(),
       contacts,
       fixture: { linking: true },
     });

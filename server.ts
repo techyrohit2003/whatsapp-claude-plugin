@@ -1689,6 +1689,27 @@ async function ensureLidResolved(jid: string): Promise<void> {
   }
 }
 
+/** Asks Baileys for the phone number of everyone here who is known only by an
+ *  @lid. Without it one person's messages can sit under two chats, their name
+ *  is not found, and the end of the @lid passes for the end of their number. */
+async function learnPhones(
+  jids: Iterable<string | null | undefined>,
+): Promise<void> {
+  const unknown = new Set<string>();
+  for (const jid of jids)
+    if (jid && isLidUser(jid) && !lidMap[jidNormalizedUser(jid)])
+      unknown.add(jidNormalizedUser(jid));
+  if (!unknown.size || !sock || sock instanceof CloudApiSocket) return;
+  try {
+    const pairs = await sock.signalRepository.lidMapping.getPNsForLIDs([
+      ...unknown,
+    ]);
+    recordLidMappings((pairs ?? []).map(({ lid, pn }) => [lid, pn]));
+  } catch (err) {
+    logDiag(`${LOG_PREFIX}: no phone numbers for the history: ${err}\n`);
+  }
+}
+
 // Fail-closed: an empty allowlist means nobody is allowed yet (the pairing
 // flow, or the owner auto-add on connect, is what populates it). Callers
 // that want "empty = anyone" (e.g. a group with no allowFrom restriction)
@@ -2572,7 +2593,7 @@ function findAttachment(
       `${files.length} messages have this id. Say whose file it is, with chat_id and from:\n${files
         .map(
           ({ chat_id, direction, user_id, user, ts }) =>
-            `- ${headerName(chatName(chat_id, [], access))} (chat_id=${chat_id}), from ${direction === "out" ? "me" : personName(user_id, user)}, ${localTime(new Date(ts).toISOString())}`,
+            `- ${headerName(chatName(chat_id, [], access))} (chat_id=${chat_id}), from ${direction === "out" ? "me" : shownSender(user_id, user)}, ${localTime(new Date(ts).toISOString())}`,
         )
         .join("\n")}`,
     );
@@ -2877,6 +2898,11 @@ function readHistory<T>(
     historyFailed(err);
     return otherwise;
   }
+}
+
+/** Every chat and every sender in the saved history. */
+function everyoneIn(store: HistoryStore): string[] {
+  return [...store.chatIds(), ...store.people().map(({ user_id }) => user_id)];
 }
 
 function closeHistory(): void {
@@ -3340,6 +3366,16 @@ function personName(jid: string, pushed: string | undefined): string {
   return maskNumber(resolveToPhone(jid));
 }
 
+const ID_ONLY = " (an id, not a phone number)";
+
+/** personName() as it stands next to a message. While nobody knows the phone
+ *  number behind an @lid, the end of it must not pass for the end of one. */
+function shownSender(jid: string, pushed: string | undefined): string {
+  const name = personName(jid, pushed);
+  const known = resolveToPhone(jid);
+  return isLidUser(known) && name === maskNumber(known) ? name + ID_ONLY : name;
+}
+
 /** Every chat the `chat` argument can name. Read-all adds every saved one,
  *  however old, and the ones with nothing on record yet, saved contacts and
  *  joined groups, because writing to someone starts with finding them. */
@@ -3383,7 +3419,7 @@ function sendersNamed(
   store: HistoryStore,
   access: Access,
 ): Pick<HistoryFilter, "senders" | "direction"> | undefined {
-  const want = raw.toLowerCase().replace(/^~/, "");
+  const want = raw.toLowerCase().replace(/^~/, "").replace(ID_ONLY, "");
   if (["me", "myself", "you"].includes(want)) return { direction: "out" };
   const hit = resolveChat(
     store.people(hiddenChats(access)).map(({ user_id, user }) => ({
@@ -3533,7 +3569,7 @@ function chatLines(
       readAll
         ? {
             ...e,
-            user: inbound ? personName(e.user_id, e.user) : e.user,
+            user: inbound ? shownSender(e.user_id, e.user) : e.user,
             text: indentLines(e.text ?? ""),
             // "(not addressed to Claude)" is about unmentioned group
             // chatter: a DM has none, and a read-only chat's header
@@ -3680,14 +3716,7 @@ function pruneStrangerCaches(): void {
     // Whoever is in the saved history is known for as long as it is. While it
     // cannot be read nobody is forgotten, or a file that is only locked would
     // cost old chats their names.
-    const inHistory = readHistory(
-      (store) => [
-        ...store.chatIds(),
-        ...store.people().map(({ user_id }) => user_id),
-      ],
-      undefined,
-      access,
-    );
+    const inHistory = readHistory(everyoneIn, undefined, access);
     if (!inHistory && keepsHistory(access)) return;
     if (CACHE_CONTACTS) {
       const keep = new Set([...allowed, ...(inHistory ?? [])]);
@@ -5483,7 +5512,11 @@ const handleToolCall = async (
         const connected = sock !== null;
         const paired = ownJid !== "";
         const lines: string[] = ["Provider: linked device (Baileys)"];
-        if (paired) {
+        if (loggedOut) {
+          lines.push(
+            "Not connected: WhatsApp has unlinked this device, and it does not come back by itself. Run /whatsapp-channel:configure reset-auth, then quit every Claude Code window, open it again and link the phone once more.",
+          );
+        } else if (paired) {
           lines.push(`Connected as ${ownJid}`);
           const access = loadAccess();
           lines.push(`DM policy: ${access.dmPolicy}`);
@@ -5515,7 +5548,11 @@ const handleToolCall = async (
             `On your phone: WhatsApp > Linked Devices > Link a Device > "Link with phone number instead" > enter the code`,
             ...oldChatsNote(),
           );
-        } else if (connected) {
+        } else if (unlinked && !PHONE_NUMBER) {
+          lines.push(
+            "Not linked, and this server was started without a phone number: no pairing code will come. If the number is not saved yet, save it with /whatsapp-channel:configure <phone> (country code, digits only). Then quit every Claude Code window and open it again.",
+          );
+        } else if (connected && unlinked) {
           lines.push("Connected but waiting for pairing code...");
         } else {
           lines.push("Not connected. Server is starting up or reconnecting.");
@@ -6635,26 +6672,15 @@ async function importHistory(
     );
   });
 
-  // Baileys has stored the sync's own @lid -> phone pairs by now. Without them
-  // one person's messages would sit under two chats and lose their name.
-  const unknown = new Set<string>();
-  for (const msg of readable)
-    for (const jid of [
-      msg.key.remoteJid,
-      msg.key.participant ?? msg.participant,
-    ])
-      if (jid && isLidUser(jid) && !lidMap[jidNormalizedUser(jid)])
-        unknown.add(jidNormalizedUser(jid));
-  if (unknown.size && sock && !(sock instanceof CloudApiSocket)) {
-    try {
-      const pairs = await sock.signalRepository.lidMapping.getPNsForLIDs([
-        ...unknown,
-      ]);
-      recordLidMappings((pairs ?? []).map(({ lid, pn }) => [lid, pn]));
-    } catch (err) {
-      logDiag(`${LOG_PREFIX}: history sync: no phone numbers: ${err}\n`);
-    }
-  }
+  // Baileys has stored the sync's own @lid -> phone pairs by now. Some belong
+  // to people whose messages came with an earlier chunk.
+  await learnPhones([
+    ...readHistory(everyoneIn, [], access),
+    ...readable.flatMap(({ key, participant }) => [
+      key.remoteJid,
+      key.participant ?? participant,
+    ]),
+  ]);
 
   // The names people chose for themselves arrive as a list of their own, and
   // the messages carry none. Same store, same trust as contacts.upsert.
@@ -7636,6 +7662,9 @@ function isOfflineBacklog(msg: WAMessage): boolean {
 
 let pairingCodeRequested = false;
 let lastPairingCode = "";
+// For the status tool, which would take both for a connection still to come.
+let unlinked = false; // no phone has linked this device yet
+let loggedOut = false; // it was linked, and no reconnect brings that back
 // Bumped per socket. WhatsApp only honours a pairing code on the socket that
 // registered it, so a request started by a superseded socket must not touch
 // shared pairing state.
@@ -7849,6 +7878,8 @@ async function connectWhatsApp(): Promise<void> {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   state.keys = caseSafeKeys(state.keys);
   const needsPairing = !state.creds.registered;
+  unlinked = needsPairing && !state.creds.account;
+  loggedOut = false;
   const version = await resolveWaWebVersion();
   if (!version) {
     logDiag(
@@ -8175,6 +8206,10 @@ async function connectWhatsApp(): Promise<void> {
         );
       });
 
+      // Whoever was saved before their phone number was known, or by a version
+      // that forgot it again. Same contract: not awaited, and it never throws.
+      void learnPhones(readHistory(everyoneIn, []));
+
       // Same fire-and-forget contract as the groups-meta warm-up above: a
       // failure here must never break the connection, and it must never block
       // startup. Guarded inside on the on-disk cache, so this is a no-op on
@@ -8210,6 +8245,7 @@ async function connectWhatsApp(): Promise<void> {
       if (statusCode === 405) waVersions.rejectVersion(version);
 
       if (statusCode === DisconnectReason.loggedOut) {
+        loggedOut = true;
         // Device was unlinked — auth is invalid and there is no reconnect
         // that can fix it. This is the one close that ends the channel for
         // good, and it used to write a single diag line and return: nothing
