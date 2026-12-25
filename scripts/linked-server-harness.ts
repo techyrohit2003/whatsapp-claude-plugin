@@ -185,8 +185,11 @@ export async function startLinkedServer(
     instructions = hello.instructions ?? "";
     // The welcome text, not the "connected as" line logged a moment before it:
     // a test that reads diag() must find both. The server asks for a pairing
-    // code only 5 seconds after it has made its socket.
-    const ready = linking ? /Pairing code: / : /paired and connected as/;
+    // code only 5 seconds after it has made its socket, and never without the
+    // number of the phone.
+    const ready = linking
+      ? /Pairing code: |no phone number configured/
+      : /paired and connected as/;
     await until(
       () => ready.test(readFileSync(file("diag.log"), "utf8")),
       `linked connection\n${stderr}`,
@@ -224,6 +227,16 @@ export async function startLinkedServer(
     setAccess(next: Record<string, unknown>) {
       writeFileSync(file("access.json.new"), JSON.stringify(next));
       renameSync(file("access.json.new"), file("access.json"));
+    },
+    /** Whose phone number an @lid is, as Baileys knows it from here on. It
+     *  mostly does not say so. */
+    learnLids(lids: Record<string, string>) {
+      const known = JSON.parse(readFileSync(file("wa-fixture.json"), "utf8"));
+      writeFileSync(
+        file("wa-fixture.json.new"),
+        JSON.stringify({ ...known, lids }),
+      );
+      renameSync(file("wa-fixture.json.new"), file("wa-fixture.json"));
     },
     /** One live message, the way Baileys hands it over. Returns its id. */
     receive(

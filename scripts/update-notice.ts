@@ -57,6 +57,16 @@ if (!isStaticMode()) {
   // latest.
   const CHANGELOG: { version: string; notes: string[] }[] = [
     {
+      version: "0.36.2",
+      notes: [
+        "The setup guide now covers Git, Auto mode and the move from the original plugin.",
+        "After you save your number, Claude no longer tells you to restart with a --dangerously flag.",
+        "Old group messages now show the sender's real number, not digits of an internal WhatsApp id.",
+        "/whatsapp-channel:setup now asks for your phone number. Without it, no pairing code came.",
+        "Logged out on the phone? Claude now says so, and how to link again, instead of 'Connected'.",
+      ],
+    },
+    {
       version: "0.36.1",
       notes: [
         "The README is now a short setup guide. Its reference parts are in USAGE.md and ACCESS.md.",

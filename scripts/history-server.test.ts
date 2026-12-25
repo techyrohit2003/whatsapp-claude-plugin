@@ -304,6 +304,24 @@ test.concurrent(
 );
 
 test.concurrent(
+  "without a phone number the status says so instead of waiting for a code",
+  async () => {
+    const server = await startLinkedServer(readAll, {
+      fixture: { linking: true },
+      env: { WHATSAPP_PHONE_NUMBER: "" },
+    });
+    try {
+      const { text } = await server.tool("status");
+      expect(text).toContain("started without a phone number");
+      expect(text).toContain("/whatsapp-channel:configure <phone>");
+    } finally {
+      await server.close();
+    }
+  },
+  60000,
+);
+
+test.concurrent(
   "turning read-all on or off does not disconnect a device that is linked",
   async () => {
     const server = await startLinkedServer(readAllOff);
@@ -1815,6 +1833,56 @@ test.concurrent(
         ],
         [FAMILY]: [expect.stringContaining("← Asha: hello, family")],
       });
+    } finally {
+      await server.close();
+    }
+  },
+  60000,
+);
+
+test.concurrent(
+  "a phone number that comes with a later part of the history counts for the earlier ones",
+  async () => {
+    const server = await startLinkedServer(readAll, { fixture: { groups } });
+    const hello = { query: "hello" };
+    try {
+      server.linkHistory([
+        past("GROUP", { remoteJid: FAMILY }, "hello, family", 3, {
+          participant: ASHA_LID,
+        }),
+      ]);
+      await shows(server, "search_messages", hello, "hello, family");
+      // The next part has their own chat, under the phone number.
+      server.learnLids(lids);
+      server.linkHistory([past("DM", { remoteJid: ASHA }, "see you", 400)]);
+      await shows(server, "search_messages", hello, "•••••1111: hello, family");
+    } finally {
+      await server.close();
+    }
+  },
+  60000,
+);
+
+test.concurrent(
+  "a sender saved without a phone number gets it at the next start",
+  async () => {
+    let server = await startLinkedServer(readAll, { fixture: { groups } });
+    const hello = { query: "hello" };
+    try {
+      server.linkHistory([
+        past("GROUP", { remoteJid: FAMILY }, "hello, family", 3, {
+          participant: ASHA_LID,
+        }),
+      ]);
+      // The end of the @lid must not pass for the end of a phone number.
+      const line = "•••••0001 (an id, not a phone number): hello, family";
+      await shows(server, "search_messages", hello, line);
+      // As shown or without the note: this person is found by it.
+      for (const from of [line.split(":")[0], "•••••0001"])
+        await shows(server, "search_messages", { ...hello, from }, line);
+      // Baileys learned it since, and does not say so.
+      server = await restart(server, { fixture: { groups, lids } });
+      await shows(server, "search_messages", hello, "•••••1111: hello, family");
     } finally {
       await server.close();
     }

@@ -271,7 +271,7 @@ function checkAuth(): void {
       "no Baileys credentials — WhatsApp has never been linked",
       {
         kind: "manual",
-        text: "Run /whatsapp-channel:setup and scan the QR code",
+        text: "Run /whatsapp-channel:setup, which ends with a code to type on your phone",
       },
     );
     return;
@@ -284,12 +284,18 @@ function checkAuth(): void {
     });
     return;
   }
-  const me = (creds as { me?: { id?: string } }).me;
-  if (!me?.id) {
+  const { me, registered, account } = creds as {
+    me?: { id?: string };
+    registered?: boolean;
+    account?: unknown;
+  };
+  // The number stands in `me` as soon as a pairing code is asked for. That a
+  // phone has taken the code shows in the other two.
+  if (!me?.id || !(registered || account)) {
     report(
       "WARN",
       "auth",
-      "credentials exist but have no paired identity (me.id) — pairing may not have completed",
+      "credentials exist, but no phone is linked with them yet — pairing was not completed",
       {
         kind: "manual",
         text: "Run /whatsapp-channel:setup to finish linking",

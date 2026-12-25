@@ -25,7 +25,7 @@ provider without exposing credentials. Existing installations default to
 For first-time setup, ask which connection they want:
 
 1. **Linked device (Baileys)** — personal WhatsApp account and existing groups,
-   phone pairing or QR scan, unofficial protocol.
+   linked with a code typed on the phone, unofficial protocol.
 2. **Official WhatsApp Cloud API** — business DMs, Meta account configuration,
    public HTTPS webhook, messaging policies and possible Meta charges.
 
@@ -37,7 +37,9 @@ use; the user must confirm their eligibility before enabling it. Link
 [Cloud API setup](../../docs/cloud-api.md) and current
 [Meta pricing](https://business.whatsapp.com/products/platform-pricing).
 
-Give the user the command to run in their **own interactive terminal**:
+The linked device is the default and needs no command here: go on with Phase 2.
+For the Cloud API, or to switch, give the user the command to run in their **own
+interactive terminal**:
 
 Resolve `${CLAUDE_PLUGIN_ROOT}` to the installed plugin's absolute path before
 showing this command. The user's terminal does not normally have that variable;
@@ -66,26 +68,35 @@ For all of them, run `/whatsapp-channel:access read-all on` (it says what is
 stored) before the user enters the pairing code. If they already asked for
 read-all, do not ask again.
 
-Restart Claude Code with the channel enabled after changing configuration:
+**Linked device: save the number before the restart.** Without it no pairing code
+comes. If the status in Phase 1 said `Phone number: not set`, ask for the number of
+the user's own WhatsApp (country code, digits only) and run
+`bun "${CLAUDE_PLUGIN_ROOT}/scripts/provider.ts" phone <digits>`.
+
+After changing configuration, have the user quit Claude Code everywhere (the
+desktop app, every terminal, VS Code) and open it again. A chat that stays open
+keeps the old settings, and then no code comes. In a new chat they ask you to link
+their WhatsApp. Call the WhatsApp `status` MCP tool there.
+
+Linking, reading and writing work in every new chat. Only for inbound messages to
+wake the session by themselves does it have to be started in a terminal, with the
+plugin as a channel:
 
 ```sh
 claude --dangerously-load-development-channels plugin:whatsapp-channel@whatsapp-claude-plugin
 ```
 
-This flag registers the plugin as a channel so inbound messages wake the
-session. Linking, reading and writing work without it: in the desktop app, or for
-someone who only wants to ask about their chats, a normal new chat is enough.
-Call the WhatsApp `status` MCP tool.
-
-**Linked device:** If connected, proceed to access setup. If pairing, display
-`qr_image_path` if present and guide Settings → Linked Devices → Link a Device.
-Use the supplied numeric pairing code if preferred. To save a number for future
-pairing, run `/whatsapp-channel:configure <phone>` (country code, digits only).
+**Linked device:** If connected, proceed to access setup. If pairing, show the
+pairing code from `status` and guide Linked devices → Link a device → Link with
+phone number instead. On an iPhone that is in the You tab (Settings in older
+versions), on Android in the ⋮ menu. No code yet? Wait a few seconds and call
+`status` again. Still none? Check that the number is saved and that no other
+Claude Code window was left open.
 Recheck status after pairing. With read-all on, the old chats then come in by
 themselves. That can take a while: Claude stays open and the phone online, and
 status says how much is saved. Never read Baileys credential files.
 
-**Cloud API:** No phone pairing or QR is required. Follow
+**Cloud API:** No phone pairing is required. Follow
 [docs/cloud-api.md](../../docs/cloud-api.md): expose the default local
 `127.0.0.1:8787/webhook` listener through public HTTPS, register that callback
 with the privately entered verify token, subscribe the app to the WABA's

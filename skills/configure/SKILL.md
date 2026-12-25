@@ -87,13 +87,22 @@ Give the user a complete picture:
    - Nothing configured -> _"Run `/whatsapp-channel:setup` to choose a provider."_
    - Linked device, no phone number -> _"Run `/whatsapp-channel:configure <phone>`
      with your WhatsApp phone number (e.g. `886912345678`, no leading +)."_
-   - Linked device, phone set but not paired -> _"Exit and launch with:
-     `claude --dangerously-load-development-channels plugin:whatsapp-channel@whatsapp-claude-plugin`
-     The pairing code will appear automatically. Enter it on your phone:
-     WhatsApp > Linked Devices > Link a Device > Link with phone number instead."_
+   - Linked device, phone set but not paired -> if read-all is off, first offer
+     `/whatsapp-channel:access read-all on`: old chats are kept only if it is on
+     while they link. Then, if the `status` tool gave a pairing code and the number
+     was not changed just now, show it: _"On your phone: WhatsApp > Linked devices >
+     Link a device > Link with phone number instead. Then type this code."_ If
+     `status` is still starting up or waiting for the code, and the number was not
+     saved or changed just now, wait a few seconds and call it again. If there is
+     still no code, and in every other case: _"Quit every Claude Code window, open
+     it again and ask me to link your WhatsApp. I then show you a code for your
+     phone."_ (After a change of number, `status` gives the code of the old one
+     until that restart.) Only for incoming messages to wake a session by
+     themselves does it have to be started with
+     `claude --dangerously-load-development-channels plugin:whatsapp-channel@whatsapp-claude-plugin`:
+     that is not a step of linking.
    - Linked device, paired -> _"Ready. Your own number is auto-added to the
-     allowlist. To add others: have them DM the linked number, then approve with
-     `/whatsapp-channel:access pair <code>`."_
+     allowlist. To add others: `/whatsapp-channel:access review`."_
    - Cloud incomplete -> use `provider cloud-api` in a terminal. Ordinary Cloud
      replies need a user-opened 24-hour window; use explicit approved
      `send_template` outside it. Cloud groups and edits are unsupported.
@@ -103,7 +112,8 @@ with a defined list. `pairing` is not a policy to stay on; it's a temporary
 way to capture WhatsApp JIDs you don't know. Once the JIDs are in, pairing
 has done its job and should be turned off.
 
-Drive the conversation this way:
+Drive the conversation this way. With read-all on there are no pairing codes: to
+add people, use `/whatsapp-channel:access review`.
 
 1. Read the allowlist. Tell the user who's in it.
 2. Ask: _"Is that everyone who should reach you through this channel?"_
@@ -114,9 +124,9 @@ Drive the conversation this way:
 4. **If no, people are missing** → _"Have them DM the number; you'll approve
    each with `/whatsapp-channel:access pair <code>`. Run this skill again once
    everyone's in and we'll lock it."_
-5. **If the allowlist is empty and they haven't paired themselves yet** →
-   _"DM the linked number to capture your JID first. Then we'll add anyone
-   else and lock it down."_
+5. **If the allowlist is empty and the device is not linked yet** → nothing to
+   do: their own number is added by itself when they link, and that locks the
+   policy too.
 6. **If policy is already `allowlist`** → confirm this is the locked state.
    If they need to add someone: _"They'll need to DM the linked number, or
    you can briefly flip to pairing: `/whatsapp-channel:access policy pairing` → they
@@ -134,7 +144,8 @@ offer.
    saves `WHATSAPP_PHONE_NUMBER` privately and keeps every other key. When
    showing the command to the user, resolve `${CLAUDE_PLUGIN_ROOT}` to an
    absolute path.
-3. Tell the user to restart the session to pair, then show the no-args status.
+3. Show the no-args status. It ends with the next step: read-all if it is off,
+   then the restart that linking needs.
 
 ### `reset-auth`
 
